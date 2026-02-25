@@ -1,0 +1,18 @@
+{
+  "seeded_teams": [
+    "Pao de queijo Lovers",
+    "Just the Tip",
+    "Friendemies",
+    "Cafe con Cachaca",
+    "Talk Sandy to Me",
+    "Love Birds",
+    "Gringo's Pisco Sour",
+    "Amor Pendejo"
+  ],
+  "num_days": 1,
+  "day_times": {
+    "1": ["09:00 AM", "05:00 PM"]
+  },
+  "num_courts": 2,
+  "match_duration_minutes": 45
+}

@@ -1,5 +1,7 @@
 import io
+import json
 import subprocess
+import sys
 from html import escape
 from datetime import datetime, timedelta
 from typing import List, Dict, Tuple, Optional
@@ -16,6 +18,77 @@ class TournamentInput:
         self.day_times = day_times
         self.num_courts = num_courts
         self.match_duration_minutes = match_duration_minutes
+
+
+class SchedulingError(Exception):
+    pass
+
+
+def _validate_tournament_input(input_data: TournamentInput) -> None:
+    if not (8 <= len(input_data.seeded_teams) <= 16):
+        raise ValueError("seeded_teams must contain between 8 and 16 teams.")
+    if input_data.num_days not in (1, 2):
+        raise ValueError("num_days must be 1 or 2.")
+    if input_data.num_courts <= 0:
+        raise ValueError("num_courts must be greater than 0.")
+    if input_data.match_duration_minutes <= 0:
+        raise ValueError("match_duration_minutes must be greater than 0.")
+
+    expected_days = set(range(1, input_data.num_days + 1))
+    actual_days = set(input_data.day_times.keys())
+    if actual_days != expected_days:
+        raise ValueError(
+            f"day_times must include exactly days {sorted(expected_days)}; got {sorted(actual_days)}."
+        )
+
+    for day, times in input_data.day_times.items():
+        if not isinstance(times, tuple) or len(times) != 2:
+            raise ValueError(f"day_times[{day}] must be a tuple/list like ('09:00 AM', '05:00 PM').")
+        start_str, end_str = times
+        try:
+            datetime.strptime(start_str, "%I:%M %p")
+            datetime.strptime(end_str, "%I:%M %p")
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid time format in day_times[{day}]. Use format like '09:00 AM'."
+            ) from exc
+
+
+def load_tournament_input_from_config(config_path: str) -> TournamentInput:
+    with open(config_path, "r", encoding="utf-8") as f:
+        raw = json.load(f)
+
+    required_keys = [
+        "seeded_teams",
+        "num_days",
+        "day_times",
+        "num_courts",
+        "match_duration_minutes",
+    ]
+    missing = [k for k in required_keys if k not in raw]
+    if missing:
+        raise ValueError(f"Missing required config keys: {', '.join(missing)}")
+
+    day_times_raw = raw["day_times"]
+    if not isinstance(day_times_raw, dict):
+        raise ValueError("day_times must be an object with day numbers as keys, e.g. {'1': ['09:00 AM', '05:00 PM']}.")
+
+    day_times: Dict[int, Tuple[str, str]] = {}
+    for day_key, times in day_times_raw.items():
+        day = int(day_key)
+        if not isinstance(times, (list, tuple)) or len(times) != 2:
+            raise ValueError(f"day_times[{day_key}] must be a list/tuple of [start, end].")
+        day_times[day] = (str(times[0]), str(times[1]))
+
+    input_data = TournamentInput(
+        seeded_teams=[str(team) for team in raw["seeded_teams"]],
+        num_days=int(raw["num_days"]),
+        day_times=day_times,
+        num_courts=int(raw["num_courts"]),
+        match_duration_minutes=int(raw["match_duration_minutes"]),
+    )
+    _validate_tournament_input(input_data)
+    return input_data
 
 class Game:
     def __init__(
@@ -185,7 +258,29 @@ class Scheduler:
             remaining_games.pop(i)
 
         if remaining_games:
-            raise Exception("Not all games could be scheduled. Check constraints or increase time/courts.")
+            unscheduled_ids = [g.game_id for g in remaining_games]
+            unmet_deps = []
+            for game in remaining_games:
+                missing = [dep_id for dep_id, _ in game.depends_on if dep_id not in scheduled_games]
+                if missing:
+                    unmet_deps.append((game.game_id, missing))
+
+            reasons: List[str] = []
+            if not self.time_slots:
+                reasons.append("No valid timeslots were generated from day_times/match_duration_minutes.")
+            if unmet_deps:
+                details = ", ".join([f"G{gid} missing {deps}" for gid, deps in unmet_deps[:6]])
+                reasons.append(f"Some games are blocked by unmet dependencies: {details}.")
+            else:
+                reasons.append("Insufficient court time/slots to place all games.")
+
+            raise SchedulingError(
+                "Unable to create a complete schedule.\n"
+                f"Scheduled: {len(scheduled_games)} / {len(self.all_games)} games.\n"
+                f"Unscheduled game IDs: {unscheduled_ids[:12]}{'...' if len(unscheduled_ids) > 12 else ''}\n"
+                + "\n".join(reasons)
+                + "\nTry increasing num_days, extending day_times, adding courts, or reducing match_duration_minutes."
+            )
 
         print("\nFinal Game Schedule:")
         for game in sorted(self.all_games, key=lambda g: (g.day, g.start_time, g.court)):
@@ -1715,19 +1810,18 @@ def build_16_team_bracket(input_data: TournamentInput) -> List[Round]:
 
 
 if __name__ == "__main__":
-    input_data = TournamentInput(
-        seeded_teams=[
-            "Pao de queijo Lovers", "Just the Tip", "Friendemies", "Cafe con Cachaca", "Talk Sandy to Me", "Love Birds", "Gringo's Pisco Sour", "Amor Pendejo"
-        ],
-        num_days=1,
-        day_times={
-            1: ("09:00 AM", "05:00 PM")
-            # 2: ("09:00 AM", "06:00 PM")
-        },
-        num_courts=2,
-        match_duration_minutes=45
-    )
+    config_path = "tournament_config.json"
+    try:
+        input_data = load_tournament_input_from_config(config_path)
+    except Exception as e:
+        print(f"Error loading config '{config_path}': {e}")
+        print("Usage: python3 bracket_generator.py")
+        sys.exit(1)
 
-    rounds = build_double_elim_to_single_elim(input_data)
-    run_tournament_visualization(input_data, rounds)
-    print("Bracket successfully generated.")
+    try:
+        rounds = build_double_elim_to_single_elim(input_data)
+        run_tournament_visualization(input_data, rounds)
+        print("Bracket successfully generated.")
+    except SchedulingError as e:
+        print(f"Scheduling error:\n{e}")
+        sys.exit(1)
