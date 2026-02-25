@@ -2,6 +2,20 @@
 
 Generate a tournament bracket PNG from a JSON config file.
 
+## Run With Docker (Recommended)
+
+Build image:
+
+```bash
+docker build -t bracket-generator .
+```
+
+Run generator (uses local `tournament_config.json`, writes PNG to current folder):
+
+```bash
+docker run --rm -v "$PWD:/app" -w /app bracket-generator
+```
+
 ## Quick Start
 
 1. Edit [`tournament_config.json`](./tournament_config.json).
@@ -11,15 +25,11 @@ Generate a tournament bracket PNG from a JSON config file.
 python3 bracket_generator.py
 ```
 
+The script always reads `tournament_config.json` from the working directory.
+
 This creates:
 
 - `tournament_bracket.png`
-
-You can also pass a custom config path:
-
-```bash
-python3 bracket_generator.py path/to/your_config.json
-```
 
 ## Config File Format
 
