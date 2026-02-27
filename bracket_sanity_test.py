@@ -33,10 +33,10 @@ def sanity_check(team_count: int) -> None:
 
 
 def main() -> None:
-    for team_count in range(8, 17):
+    for team_count in range(7, 17):
         print(f"\n=== Sanity check: {team_count} teams ===")
         sanity_check(team_count)
-    print("\nAll sanity checks passed and PNGs generated for 8-16 teams.")
+    print("\nAll sanity checks passed and PNGs generated for 7-16 teams.")
 
 
 if __name__ == "__main__":

@@ -25,8 +25,8 @@ class SchedulingError(Exception):
 
 
 def _validate_tournament_input(input_data: TournamentInput) -> None:
-    if not (8 <= len(input_data.seeded_teams) <= 16):
-        raise ValueError("seeded_teams must contain between 8 and 16 teams.")
+    if not (7 <= len(input_data.seeded_teams) <= 16):
+        raise ValueError("seeded_teams must contain between 7 and 16 teams.")
     if input_data.num_days not in (1, 2):
         raise ValueError("num_days must be 1 or 2.")
     if input_data.num_courts <= 0:
@@ -927,6 +927,7 @@ def build_double_elim_to_single_elim(input_data: TournamentInput) -> List[Round]
     team_count = len(input_data.seeded_teams)
 
     bracket_builders = {
+        7: build_7_team_bracket,
         8: build_8_team_bracket,
         9: build_9_team_bracket,
         10: build_10_team_bracket,
@@ -939,7 +940,7 @@ def build_double_elim_to_single_elim(input_data: TournamentInput) -> List[Round]
     }
 
     if team_count not in bracket_builders:
-        raise ValueError(f"Unsupported team count: {team_count}. Only 8-16 teams supported.")
+        raise ValueError(f"Unsupported team count: {team_count}. Only 7-16 teams supported.")
 
     return bracket_builders[team_count](input_data)
 
@@ -955,6 +956,61 @@ def validate_bracket(rounds: List[Round]) -> None:
             "Each game’s Winner/Loser must feed forward at most once. Duplicates found: "
             + ", ".join([f"{k[1]}(Game {k[0]}) x{v}" for k, v in dup.items()])
         )
+
+
+def build_7_team_bracket(input_data: TournamentInput) -> List[Round]:
+    teams = input_data.seeded_teams[:]
+    rounds = []
+    game_id = 1
+
+    # Winners Round 1: seed 1 bye; standard pairings for the remaining teams.
+    r_w1 = Round("Winners Round 1")
+    g1 = Game(game_id, teams[1], teams[6])  # 2 vs 7
+    game_id += 1
+    g2 = Game(game_id, teams[2], teams[5])  # 3 vs 6
+    game_id += 1
+    g3 = Game(game_id, teams[3], teams[4])  # 4 vs 5
+    game_id += 1
+    r_w1.games.extend([g1, g2, g3])
+
+    # Winners Round 2
+    r_w2 = Round("Winners Round 2")
+    g4 = Game(game_id, teams[0], None, [(g3.game_id, "W")])  # 1 vs Winner(4/5)
+    game_id += 1
+    g5 = Game(game_id, None, None, [(g1.game_id, "W"), (g2.game_id, "W")])
+    game_id += 1
+    r_w2.games.extend([g4, g5])
+
+    # Losers Pre-Round
+    r_lpr = Round("Losers Pre-Round")
+    g6 = Game(game_id, None, None, [(g1.game_id, "L"), (g2.game_id, "L")])
+    game_id += 1
+    r_lpr.add_game(g6)
+
+    # Losers Round 1
+    r_l1 = Round("Losers Round 1")
+    g7 = Game(game_id, None, None, [(g3.game_id, "L"), (g4.game_id, "L")])
+    game_id += 1
+    g8 = Game(game_id, None, None, [(g6.game_id, "W"), (g5.game_id, "L")])
+    game_id += 1
+    r_l1.games.extend([g7, g8])
+
+    # Semifinals
+    r_semi = Round("Semifinals")
+    g9 = Game(game_id, None, None, [(g4.game_id, "W"), (g8.game_id, "W")])
+    game_id += 1
+    g10 = Game(game_id, None, None, [(g5.game_id, "W"), (g7.game_id, "W")])
+    game_id += 1
+    r_semi.games.extend([g9, g10])
+
+    # Championship
+    r_final = Round("Championship")
+    g11 = Game(game_id, None, None, [(g9.game_id, "W"), (g10.game_id, "W")])
+    r_final.add_game(g11)
+
+    rounds.extend([r_w1, r_w2, r_lpr, r_l1, r_semi, r_final])
+    validate_bracket(rounds)
+    return rounds
 
 
 def build_8_team_bracket(input_data: TournamentInput) -> List[Round]:
