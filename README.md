@@ -11,7 +11,10 @@ Use it at https://ivan8115.github.io/bracket-generator/, or open `web/index.html
 - **Gold and silver brackets:** the top finishers in each pool go to gold and the rest to silver. Single elimination, or double elimination until the semifinals (5 or more teams).
 - **Points:** pool and bracket games to 11, 15 or 21. The gold final is best of 3 (21, 21, 15) or one set to 25, 21, 15 or 11. Match minutes are separate and are yours to edit.
 - **Losing a court:** there is one numbered order of play, and the next game goes on the next open court. The numbers depend on the teams, format, courts at the start and minimum rest, so changing match lengths, the start time or the courts during the day never renumbers a game. A table shows when you would finish for each hour you might lose a court.
-- **Output:** order of play, pool score sheets, gold and silver brackets and a court schedule, as PNG images, a printout, or text for a group chat.
+- **Hat draw:** instead of typing team names, set how many teams and players per team. Players draw numbers to make Team 1, Team 2 and so on; the planner makes the draw slips and a team list to write names on.
+- **Player plan:** one sheet to share with players: arrival and draw times, each team's game times, pool play by court, both brackets, and (optionally) what happens if a court is lost.
+- **Finish-by guide:** with a "Done by" time set, a table for the organizer: depending on when the brackets start and how many courts are left, which way of playing the brackets still finishes on time (shorter games, a smaller silver bracket, or fewer gold games). Each line is timed, not guessed.
+- **Output:** order of play, player plan, pool score sheets, gold and silver brackets, a court schedule, the finish-by guide, and draw slips and team list for a hat draw. Download any sheet as a PNG image, print one sheet or all of them, or copy the plan as text for a group chat.
 
 "Save setup" writes a JSON file. "Open setup" reads that file or the older `tournament_config.json`.
 

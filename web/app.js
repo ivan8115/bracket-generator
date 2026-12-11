@@ -19,11 +19,12 @@ const measure = (s, size, w) => { ctx.font = `${w} ${size}px ${window.Sheets.FON
 const escape = s => String(s).replace(/[&<>"']/g, x => `&#${x.charCodeAt(0)};`);
 
 function fill() {                                  // settings -> form
-  for (const k of ['title', 'subtitle', 'poolFill', 'playoff', 'courts', 'rest', 'poolPoints', 'poolMinutes', 'playoffPoints', 'playoffMinutes', 'final', 'finalMinutes', 'breakMinutes', 'start', 'end'])
+  for (const k of ['title', 'subtitle', 'poolFill', 'playoff', 'courts', 'rest', 'poolPoints', 'poolMinutes', 'playoffPoints', 'playoffMinutes', 'final', 'finalMinutes', 'breakMinutes', 'start', 'end', 'hatTeams', 'players', 'drawAt', 'arrive', 'arriveNote'])
     if (document.activeElement !== $(k) || $(k).tagName === 'SELECT') $(k).value = c[k];
   if (document.activeElement !== $('teams')) $('teams').value = c.teams.join('\n');
   document.querySelectorAll('[name=format]').forEach(r => { r.checked = r.value === c.format; });
-  $('poolCourts').checked = c.poolCourts;
+  document.querySelectorAll('[name=hat]').forEach(r => { r.checked = r.value === (c.hat ? 'draw' : 'names'); });
+  $('poolCourts').checked = c.poolCourts; $('planLost').checked = c.planLost;
   if (!$('changes').contains(document.activeElement) || document.activeElement.tagName === 'BUTTON') $('changes').innerHTML = c.changes.map((x, i) => `<div class="change">
     <label>From <input type="time" id="at${i}" data-i="${i}" data-k="at" value="${x.at}"></label>
     <label>Courts <input type="number" id="n${i}" data-i="${i}" data-k="courts" min="1" max="12" inputmode="numeric" value="${x.courts}"></label>
@@ -33,7 +34,9 @@ function fill() {                                  // settings -> form
 }
 
 function choices() {                               // options that depend on other settings
-  const n = c.teams.length, most = Math.max(1, Math.min(8, Math.floor(n / 3)), c.pools);
+  const n = c.hat ? c.hatTeams : c.teams.length;
+  $('named').hidden = c.hat; $('drawn').hidden = !c.hat; $('shuffle').hidden = c.hat; $('poolFill').parentElement.hidden = c.hat;
+  const most = Math.max(1, Math.min(8, Math.floor(n / 3)), c.pools);
   const size = k => { const lo = Math.floor(n / k), hi = Math.ceil(n / k); return lo === hi ? `${lo} teams each` : `${lo} or ${hi} teams`; };
   $('pools').innerHTML = Array.from({ length: most }, (_, i) => `<option value="${i + 1}">${i + 1}${n ? ` (${size(i + 1)})` : ''}</option>`).join('');
   $('pools').value = c.pools;
@@ -62,7 +65,7 @@ function change(next, quiet) {
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* private window */ } };
 
 $('form').addEventListener('submit', e => e.preventDefault());
-for (const id of ['title', 'subtitle']) $(id).addEventListener('input', e => { c[id] = e.target.value; store(); later(); });
+for (const id of ['title', 'subtitle', 'arriveNote']) $(id).addEventListener('input', e => { c[id] = e.target.value; store(); later(); });
 $('teams').addEventListener('focus', () => { past.push(JSON.stringify(c)); $('undo').disabled = false; });
 $('teams').addEventListener('input', e => {
   c.teams = e.target.value.split('\n').map(t => t.trim().slice(0, 60)).filter(Boolean);
@@ -74,7 +77,7 @@ $('form').addEventListener('input', e => {
     const v = Math.round(Number(t.value));
     if (t.value === '' || !Number.isFinite(v) || v < +t.min || v > +t.max) return;   // wait for a usable number
     c[t.id] = v; store(); later();
-  } else if (t.id === 'start' ? t.value : t.id === 'end') {
+  } else if (t.id === 'start' ? t.value : ['end', 'drawAt', 'arrive'].includes(t.id)) {
     c[t.id] = t.value; store(); later();
   } else if (t.dataset.i !== undefined) {
     const v = t.dataset.k === 'at' ? t.value : Math.round(Number(t.value));
@@ -86,9 +89,9 @@ $('form').addEventListener('change', e => {
   const t = e.target;
   if (t.name === 'format') {
     const next = { format: t.value };
-    next.playoff = t.value === 'bracket' && c.teams.length >= 5 ? 'double' : 'single';
+    next.playoff = t.value === 'bracket' && (c.hat ? c.hatTeams : c.teams.length) >= 5 ? 'double' : 'single';
     change(next);
-  } else if (t.matches('input[data-int]')) t.value = c[t.id];                          // drop anything out of range
+  } else if (t.name === 'hat') change({ hat: t.value === 'draw', ...(t.value === 'draw' && !c.hat && c.teams.length >= 2 ? { hatTeams: c.teams.length } : {}) }); else if (t.matches('input[data-int]')) t.value = c[t.id];                          // drop anything out of range
   else if (t.dataset.minutes) change({ [t.id]: t.matches('[data-int]') ? +t.value : t.value, [t.dataset.minutes]: E.MINUTES[t.value] });
   else if (t.matches('select[data-int]')) change({ [t.id]: +t.value });
   else if (t.tagName === 'SELECT') change({ [t.id]: t.value });
@@ -167,7 +170,8 @@ function refresh() {
   drawn = window.Sheets.sheets(p, measure);
   if (!drawn.some(s => s.key === tab)) tab = 'order';
   $('tabs').innerHTML = drawn.map(s => `<button type="button" role="tab" id="tab-${s.key}" aria-controls="sheet-${s.key}" data-key="${s.key}">${s.name}</button>`).join('');
-  $('sheets').innerHTML = drawn.map(s => `<div class="sheet${s.h > s.w ? ' tall' : ''}" role="tabpanel" id="sheet-${s.key}" aria-labelledby="tab-${s.key}" style="--min:${Math.round(Math.min(s.w, Math.max(560, s.w * 0.55)))}px">${s.svg}</div>`).join('');
+  $('sheets').innerHTML = drawn.map(s => `<div class="sheet${s.h > s.w ? ' tall' : ''}${s.pages ? ' paged' : ''}" role="tabpanel" id="sheet-${s.key}" aria-labelledby="tab-${s.key}" style="--min:${Math.round(Math.min(s.w, Math.max(560, s.w * 0.55)))}px">${s.pages
+    ? `<div class="screen">${s.svg}</div><div class="pages">${s.pages.map(pg => `<div class="page">${pg.svg}</div>`).join('')}</div>` : s.svg}</div>`).join('');
   show(tab);
 }
 function show(key) {
@@ -176,6 +180,7 @@ function show(key) {
     $(`tab-${s.key}`).setAttribute('aria-selected', s.key === key);
     $(`tab-${s.key}`).tabIndex = s.key === key ? 0 : -1;
     $(`sheet-${s.key}`).hidden = s.key !== key;
+    $(`sheet-${s.key}`).classList.toggle('only', s.key === key);
   }
 }
 $('tabs').addEventListener('click', e => { const k = e.target.dataset.key; if (k) show(k); });
@@ -227,8 +232,10 @@ $('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(E.asText(current)); say('Copied. Paste it into your group chat.'); }
   catch { say('This browser blocked copying.'); }
 });
-$('print').hidden = framed || hosted();
-$('print').addEventListener('click', () => window.print());
+$('print').hidden = $('printOne').hidden = framed || hosted();
+$('print').addEventListener('click', () => { delete document.body.dataset.only; window.print(); });
+$('printOne').addEventListener('click', () => { document.body.dataset.only = tab; window.print(); });
+window.addEventListener('afterprint', () => { delete document.body.dataset.only; });
 $('saveFile').addEventListener('click', () => save(`${slug()}.json`, new Blob([JSON.stringify(c, null, 2)], { type: 'application/json' })));
 $('openFile').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', async e => {

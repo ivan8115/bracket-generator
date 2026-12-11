@@ -16,6 +16,9 @@ const REST = 99;                         // "everyone else" for the silver brack
 
 const DEFAULTS = {
   title: '', subtitle: '', teams: [],
+  hat: false, hatTeams: 12, players: 2,    // hat draw: players draw numbers into Team 1 to hatTeams
+  drawAt: '', arrive: '', arriveNote: '',  // optional times before the first game, for the player plan
+  planLost: true,                      // put "if we lose a court" on the player plan
   format: 'pools+playoffs',            // 'pools+playoffs' | 'bracket' | 'pools'
   pools: 2, poolFill: 'snake',         // 'snake' | 'list'
   poolGames: 3,                        // games per team in pool play, 0 = play everyone
@@ -63,6 +66,12 @@ function seedOrder(size) {
 
 /* ---------- settings ---------- */
 
+/** The teams that actually play: typed names, or Team 1 to n for a hat draw (pools then fill in number order). */
+function effective(c) {
+  if (!c.hat) return c;
+  return { ...c, teams: Array.from({ length: c.hatTeams }, (_, i) => `Team ${i + 1}`), poolFill: 'list' };
+}
+
 function to24(s) {
   const m = /^\s*(\d{1,2}):(\d{2})\s*([AaPp])[Mm]\s*$/.exec(s);
   if (m) return `${String(+m[1] % 12 + (/p/i.test(m[3]) ? 12 : 0)).padStart(2, '0')}:${m[2]}`;
@@ -87,6 +96,10 @@ function readConfig(raw) {
   const pick = (k, opts) => { if (opts.includes(raw[k])) c[k] = raw[k]; };
   for (const k of ['title', 'subtitle']) if (raw[k] != null) c[k] = String(raw[k]).slice(0, 120);
   if (typeof raw.poolCourts === 'boolean') c.poolCourts = raw.poolCourts;
+  for (const k of ['hat', 'planLost']) if (typeof raw[k] === 'boolean') c[k] = raw[k];
+  int('hatTeams', 2, MAX_TEAMS); int('players', 1, 8);
+  for (const k of ['drawAt', 'arrive']) c[k] = raw[k] ? to24(String(raw[k])) || '' : '';
+  if (raw.arriveNote != null) c.arriveNote = String(raw.arriveNote).slice(0, 120);
   c.teams = raw.teams.map(t => String(t).trim().slice(0, 60)).filter(Boolean);
   int('pools', 1, 8); int('poolGames', 0, 20); int('advance', 0, 12); int('silver', 0, REST); int('courts', 1, 12);
   int('poolMinutes', 5, 240); int('playoffMinutes', 5, 240); int('finalMinutes', 5, 240); int('rest', 0, 120); int('breakMinutes', 0, 240);
@@ -104,6 +117,7 @@ function readConfig(raw) {
 
 /** Everything that stops a plan from being made, in plain words. */
 function problems(c) {
+  c = effective(c);
   const out = [], n = c.teams.length;
   if (n < 2) out.push('Add at least two teams.');
   if (n > MAX_TEAMS) out.push(`This handles up to ${MAX_TEAMS} teams. You have ${n}.`);
@@ -117,6 +131,7 @@ function problems(c) {
     }
   }
   if (c.end && toMin(c.end) <= toMin(c.start)) out.push('The time you have to be done by is before the start.');
+  for (const [k, what] of [['arrive', 'arrival'], ['drawAt', 'draw']]) if (c[k] && (k === 'arrive' || c.hat) && toMin(c[k]) > toMin(c.start)) out.push(`The ${what} time is after the first game.`);
   if (c.changes.some(x => toMin(x.at) < toMin(c.start))) out.push('A court change is set for before the start. Move it later, or change the number of courts.');
   if (!out.length && c.format !== 'pools') for (const cup of cups(c, c.format === 'bracket' ? [] : makePools(c))) {
     const e = cup.entrants.length, name = cup.cup ? `${cup.cup} bracket` : 'playoffs';
@@ -458,6 +473,7 @@ function build(c) {
 }
 
 function plan(c, tries = 60) {
+  c = effective(c);
   const bad = problems(c);
   if (bad.length) return { ok: false, problems: bad };
   const { pools, games, brackets } = build(c), rank = orderOfPlay(games, c, tries);
@@ -506,6 +522,74 @@ function ifCourtLost(p) {
   const row = changes => points.map(x => p.day(c.courts, changes, minutes(x)).finish);
   return { points, keep: row([]), rows: when.map(t => ({ at: t, ends: row([{ at: clockAt(t), courts: c.courts - 1 }]) })) };
 }
+
+/**
+ * What to do when the brackets would start too late to finish by the done-by
+ * time: one table for every court and one with a court lost, each line a way
+ * to play the brackets and the latest bracket start that still fits. Every
+ * line is timed by playing those games through in game-number order.
+ */
+function shortGuide(p) {
+  const c = p.config;
+  if (!c.end || !p.brackets.length) return null;
+  const end = toMin(c.end), all = p.games.filter(g => g.stage === 'playoff'), finale = all.find(isFinale);
+  const silver = all.filter(g => g.cup === 'silver'), gold = all.filter(g => g.cup !== 'silver');
+  const P = c.playoffPoints, low = Math.min(P, 11), pts = [P, ...[15, 11].filter(x => x < P)];
+  const short = x => g => isFinale(g) || x === P ? g.minutes : Math.min(g.minutes, MINUTES[x]);
+  const finalName = silver.length ? 'gold final' : 'final', two = p.pools.length === 2 && c.playoff === 'single';
+
+  const length = (keep, n) => {                    // minutes the kept games take on n courts
+    const ids = new Set(all.filter(g => keep(g) !== null).map(g => g.id));
+    const games = all.filter(g => ids.has(g.id)).map(g => ({ ...g, a: ids.has(g.a.game) || g.a.kind !== 'from' ? g.a : { kind: 'place' }, b: ids.has(g.b.game) || g.b.kind !== 'from' ? g.b : { kind: 'place' } }));
+    const k = { ...c, start: '00:00', courts: n, poolCourts: false, changes: [] };
+    const real = new Map(all.map(g => [g.id, g]));
+    return finishOf(runDay(games, k, { minutes: g => keep(real.get(g.id)), open: openCourts(k, []), rank: new Map(all.map(g => [g.id, g.no])) }));
+  };
+  const lines = [];
+  pts.forEach((x, i) => lines.push({ text: i ? `Games to ${x}.` : `As planned: games to ${x}.`, keep: short(x), points: true }));
+  const sf = silver.find(g => g.label === 'Final'), rank = c.advance + 1;
+  if (two && sf && silver.length > 1 && c.advance > 0)
+    lines.push({ text: `Games to ${low}. Silver is one game: ${ordinal(rank)} in A vs ${ordinal(rank)} in B (game ${sf.no}). The rest of silver is done.`, keep: g => g.cup === 'silver' ? g === sf ? Math.min(g.minutes, MINUTES[low]) : null : short(low)(g) });
+  if (silver.length) lines.push({ text: `No silver bracket. Gold games to ${low}.`, keep: g => g.cup === 'silver' ? null : short(low)(g) });
+  const open = gold.filter(g => g.label === 'Opening round'), semis = gold.filter(g => g.label === 'Semifinal');
+  const goldSize = (p.brackets.find(b => b.cup !== 'silver') || { entrants: [] }).entrants.length;
+  if (two && goldSize === 6 && open.length === 2 && semis.length === 2) {
+    const place = s => `${ordinal(s.rank)} in ${s.pool}`;
+    const pairs = semis.map(g => {
+      const seed = [g.a, g.b].find(s => s.kind === 'place'), feed = open.find(o => [g.a, g.b].some(s => s.game === o.id));
+      const up = [feed.a, feed.b].sort((x, y) => x.rank - y.rank)[0];
+      return `${place(seed)} vs ${place(up)}`;
+    });
+    const out = Math.max(...open.flatMap(g => [g.a.rank, g.b.rank]));
+    lines.push({ text: `${silver.length ? 'No silver bracket, and no' : 'No'} games ${open.map(g => g.no).join(' and ')}. Gold semifinals to ${low}: ${pairs.join(', ')}. ${ordinal(out)} place is done.`, keep: g => g.cup === 'silver' || open.includes(g) ? null : short(low)(g) });
+  }
+  if (finale && p.pools.length === 2 && all.length > 1) {
+    const to = c.final === 'best3' ? 'best of 3' : `one set to ${c.final}`;
+    lines.push({ text: `${finalName[0].toUpperCase()}${finalName.slice(1)} only: 1st in A vs 1st in B, ${to}.`, keep: g => g === finale ? g.minutes : null });
+    if (finale.minutes > MINUTES[15]) lines.push({ text: `${finalName[0].toUpperCase()}${finalName.slice(1)} only, one set to 15.`, keep: g => g === finale ? MINUTES[15] : null });
+  }
+  const table = (n, use) => {
+    const rows = []; let prev = Infinity;
+    for (const l of use) { const m = length(l.keep, n); if (m < prev) { rows.push({ by: end - m, minutes: m, text: l.text }); prev = m; } }
+    return rows;
+  };
+  const sections = [];
+  if (c.courts > 1) {
+    const rows = table(c.courts, lines.filter(l => l.points));
+    rows.push({ by: null, text: `Use the ${c.courts - 1}-court lines below. They also fit with ${c.courts} courts.` });
+    sections.push({ courts: c.courts, rows });
+  }
+  const rows = table(Math.max(1, c.courts - 1), lines);
+  rows.push({ by: null, text: `Same as the line above. The day runs past ${clock(end)}.` });
+  sections.push({ courts: Math.max(1, c.courts - 1), rows });
+  return {
+    end, sections, low, finalName, breakMinutes: p.pools.length ? c.breakMinutes : 0,
+    during: `If a court goes away during the brackets, play every game that’s left to ${low}${finale ? `, except the ${finalName}` : ''}.${silver.length ? ` If that still runs past ${clock(end)}, drop the silver games that are left.` : ''}`,
+  };
+}
+
+/** A team's games in order, for the player plan and the draw slips. */
+const teamGames = (p, name) => p.games.filter(g => [g.a, g.b].some(s => s.kind === 'team' && s.name === name));
 
 /** Single changes that would finish on time, each one tested. The start never moves. */
 function fixes(c) {
@@ -561,6 +645,6 @@ function asText(p) {
   return out.join('\n');
 }
 
-const Engine = { DEFAULTS, MINUTES, REST, MAX_TEAMS, readConfig, problems, makePools, poolGames, qualifiers, makeBracket, seedOrder, plan, ifCourtLost, fixes, ideas, isFinale, slotText, asText, clock, ordinal, toMin, random };
+const Engine = { DEFAULTS, MINUTES, REST, MAX_TEAMS, readConfig, problems, makePools, poolGames, qualifiers, makeBracket, seedOrder, plan, ifCourtLost, shortGuide, teamGames, effective, fixes, ideas, isFinale, slotText, asText, clock, ordinal, toMin, random };
 if (typeof module !== 'undefined' && module.exports) module.exports = Engine; else root.Engine = Engine;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

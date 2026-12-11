@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tournament planner</title>
-<meta name="claude:search" content="A planner for court tournaments such as volleyball. Enter teams, courts, match lengths and hours; it builds pools, gold and silver brackets, and one order of play that works on any number of courts, and says when the day ends if a court is lost. Printable sheets download as images. Also known as a bracket maker, pool play scheduler or tournament generator.">
+<meta name="claude:search" content="A planner for court tournaments such as volleyball. Enter teams, courts, match lengths and hours; it builds pools, gold and silver brackets, a plan to share with players, hat draw slips, and one order of play that works on any number of courts, and says when the day ends if a court is lost. Printable sheets download as images. Also known as a bracket maker, pool play scheduler or tournament generator.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -22,8 +22,22 @@
   <form id="form">
     <fieldset>
       <legend>Teams <output id="count"></output></legend>
-      <label for="teams">One per line, strongest first</label>
-      <textarea id="teams" rows="9" spellcheck="false"></textarea>
+      <div class="seg across" role="radiogroup" aria-label="Where the teams come from">
+        <label><input type="radio" name="hat" value="names"><span>Team names</span></label>
+        <label><input type="radio" name="hat" value="draw"><span>Hat draw</span></label>
+      </div>
+      <div id="named">
+        <label for="teams">One per line, strongest first</label>
+        <textarea id="teams" rows="9" spellcheck="false"></textarea>
+      </div>
+      <div id="drawn">
+        <p class="hint">Players draw numbers to make Team 1, Team 2 and so on. The draw slips and team list are in the tabs.</p>
+        <div class="two">
+          <label>Teams <input id="hatTeams" data-int type="number" min="2" max="32" inputmode="numeric"></label>
+          <label>Players per team <input id="players" data-int type="number" min="1" max="8" inputmode="numeric"></label>
+          <label>Draw at (optional) <input id="drawAt" type="time"></label>
+        </div>
+      </div>
       <div class="row">
         <button type="button" id="shuffle">Shuffle order</button>
         <button type="button" id="undo" disabled>Undo</button>
@@ -87,6 +101,16 @@
     </fieldset>
 
     <fieldset>
+      <legend>Player plan</legend>
+      <p class="hint">A simple sheet to share with players: the day’s times, each team’s games, and the brackets.</p>
+      <div class="two">
+        <label>Arrive at (optional) <input id="arrive" type="time"></label>
+      </div>
+      <label>Note for arriving <input id="arriveNote" maxlength="120" placeholder="Courts open at 11:00" autocomplete="off"></label>
+      <label class="check"><input type="checkbox" id="planLost"> Include what to do if we lose a court</label>
+    </fieldset>
+
+    <fieldset>
       <legend>File</legend>
       <div class="row">
         <button type="button" id="saveFile">Save setup</button>
@@ -103,6 +127,7 @@
       <div class="row">
         <button type="button" id="png" class="main">Download image</button>
         <button type="button" id="copy">Copy as text</button>
+        <button type="button" id="printOne">Print this sheet</button>
         <button type="button" id="print">Print all</button>
       </div>
     </div>

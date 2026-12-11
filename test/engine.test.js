@@ -95,7 +95,7 @@ test('pools: snake seeding, and teams from one pool stay apart in the first brac
   }
 });
 
-const twelve = o => cfg({ teams: names(12), ...o });
+const twelve = o => cfg({ teams: Array.from({ length: 12 }, (_, i) => `Team ${i + 1}`), poolFill: 'list', ...o });
 
 test('12 teams: two pools, three games each, gold and silver', () => {
   const p = E.plan(twelve());
@@ -126,7 +126,7 @@ test('losing a court, or changing lengths, points or the start, never renumbers 
   const key = o => E.plan(twelve(o)).games.map(g => `${g.no}:${g.id}`).join();
   const base = key({});
   for (const o of [{ changes: [{ at: '10:20', courts: 1 }] }, { changes: [{ at: '10:00', courts: 1 }, { at: '12:00', courts: 2 }] }, { start: '10:20' },
-    { playoffPoints: 11, playoffMinutes: 15 }, { poolMinutes: 25, finalMinutes: 45, final: '21' }, { final: '25', finalMinutes: 35 }, { breakMinutes: 60 }, { end: '15:00' }]) assert.equal(key(o), base, JSON.stringify(o));
+    { playoffPoints: 11, playoffMinutes: 15 }, { arrive: '08:30', arriveNote: 'Courts open', planLost: false }, { hat: true, hatTeams: 12, players: 3, drawAt: '08:45', poolFill: 'snake' }, { poolMinutes: 25, finalMinutes: 45, final: '21' }, { final: '25', finalMinutes: 35 }, { breakMinutes: 60 }, { end: '15:00' }]) assert.equal(key(o), base, JSON.stringify(o));
 });
 
 test('after a court is lost no game starts on it, and the day gets longer the earlier it goes', () => {
@@ -200,9 +200,42 @@ test('opens the old Python config format and its own saved files', () => {
   assert.equal(c.format, 'bracket');
   assert.equal(c.start, '10:20'); assert.equal(c.end, '17:00');
   assert.ok(E.plan(c).ok);
-  const all = twelve({ title: 'x', subtitle: 'y', format: 'pools+playoffs', pools: 3, poolFill: 'list', poolGames: 2, advance: 1, silver: 2, poolCourts: false, playoff: 'double',
+  const all = twelve({ hat: true, hatTeams: 10, players: 3, drawAt: '08:15', arrive: '08:00', arriveNote: 'Gate opens', planLost: false, title: 'x', subtitle: 'y', format: 'pools+playoffs', pools: 3, poolFill: 'list', poolGames: 2, advance: 1, silver: 2, poolCourts: false, playoff: 'double',
     poolPoints: 15, poolMinutes: 18, playoffPoints: 15, playoffMinutes: 22, final: '15', finalMinutes: 25, courts: 3, rest: 5, breakMinutes: 20, start: '08:30', end: '18:00', changes: [{ at: '11:00', courts: 1 }] });
   for (const k of Object.keys(E.DEFAULTS)) if (k !== 'format') assert.notDeepEqual(all[k], E.DEFAULTS[k], `${k} should differ from its default here`);
   assert.deepEqual(E.readConfig(JSON.parse(JSON.stringify(all))), all);
   assert.throws(() => E.readConfig({ nope: 1 }), /no team list/);
+});
+
+test('hat draw: numbered teams fill pools in order, and the typed names come back when it is turned off', () => {
+  const typed = cfg({ teams: ['Ann', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus'], hat: true, hatTeams: 12, players: 3, poolFill: 'snake' });
+  const p = E.plan(typed);
+  assert.deepEqual(p.pools.map(q => q.teams.map(t => t.name)), [['Team 1', 'Team 2', 'Team 3', 'Team 4', 'Team 5', 'Team 6'], ['Team 7', 'Team 8', 'Team 9', 'Team 10', 'Team 11', 'Team 12']]);
+  assert.deepEqual(typed.teams, ['Ann', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus']);
+  assert.deepEqual(E.effective({ ...typed, hat: false }).teams, typed.teams);
+  assert.match(E.plan({ ...typed, drawAt: '10:00' }).problems[0], /draw time is after the first game/);
+});
+
+test('finish-by guide: every line fits by the done-by time, later lines start later, and a catch-all comes last', () => {
+  const p = E.plan(twelve({ start: '11:30', end: '17:00', playoffPoints: 15, playoffMinutes: 20, final: '25', finalMinutes: 35 }));
+  const g = E.shortGuide(p), by = s => s.rows.filter(r => r.by !== null).map(r => E.clock(r.by));
+  assert.deepEqual(g.sections.map(s => s.courts), [2, 1]);
+  assert.deepEqual(by(g.sections[0]), ['3:05 PM', '3:25 PM']);
+  assert.deepEqual(by(g.sections[1]), ['1:25 PM', '2:10 PM', '3:10 PM', '3:25 PM', '3:55 PM', '4:25 PM', '4:40 PM']);
+  assert.match(g.sections[1].rows[4].text, /no games 21 and 22\. Gold semifinals to 11: 1st in A vs 2nd in B, 1st in B vs 2nd in A\. 3rd place is done/);
+  assert.match(g.sections[1].rows[2].text, /4th in A vs 4th in B \(game 27\)/);
+  assert.equal(E.shortGuide(E.plan(twelve())), null, 'no done-by time, no guide');
+  let n = 0;
+  for (const t of [6, 9, 12, 16]) for (const courts of [1, 2, 3]) for (const format of ['bracket', 'pools+playoffs']) for (const silver of [0, E.REST]) {
+    const c = cfg({ teams: names(t), courts, format, silver, advance: 2, end: '18:00', playoff: format === 'bracket' ? 'double' : 'single' });
+    if (E.problems(c).length) continue;
+    const q = E.shortGuide(E.plan(c, 3));
+    for (const s of q.sections) {
+      const rows = s.rows.filter(r => r.by !== null);
+      assert.ok(rows.length >= 1 && s.rows.at(-1).by === null);
+      rows.forEach((r, i) => { assert.equal(r.by + r.minutes, E.toMin('18:00')); if (i) assert.ok(r.by > rows[i - 1].by); });
+    }
+    n++;
+  }
+  assert.ok(n > 30);
 });
