@@ -1,4 +1,5 @@
-/* Draws the three printable sheets (pools, schedule, bracket) as SVG text.
+/* Draws the printable sheets as SVG text: order of play, player plan, pools,
+ * brackets, court schedule, finish-by guide, and for a hat draw the slips and team list.
  * measure(text, size, weight) returns a width in pixels. */
 (function (root) {
 'use strict';
@@ -185,14 +186,20 @@ function scheduleSheet(p, measure) {
 
 /* ---------- bracket ---------- */
 
+const bracketName = (p, cup) => cup ? `${cup[0].toUpperCase()}${cup.slice(1)} bracket` : p.pools.length ? 'Playoffs' : 'Bracket';
+
 function bracketSheet(p, measure, cup) {
-  const name = cup ? `${cup[0].toUpperCase()}${cup.slice(1)} bracket` : p.pools.length ? 'Playoffs' : 'Bracket';
-  return sheet(p, name, measure, (k, x0, y0) => {
+  return sheet(p, bracketName(p, cup), measure, (k, x0, y0) => drawBracket(k, measure, p, cup, x0, y0));
+}
+
+/** One bracket. `plain` is the players' version: no score boxes or champion box, and each game says its court. */
+function drawBracket(k, measure, p, cup, x0, y0, plain = false) {
+  {
     const games = p.games.filter(g => g.stage === 'playoff' && g.cup === cup), prize = cup ? CUP[cup][2] : SUN, byId = new Map(games.map(g => [g.id, g]));
     const double = games.some(g => g.side === 'L'), final = games.find(g => g.label === 'Final');
     const strip = 24, row = 29, H = strip + row * 2, leaf = H + 20, gapX = 44;
     const chipW = s => s.kind === 'from' ? 0 : 34;
-    const width = Math.min(330, Math.max(252, ...games.flatMap(g => [g.a, g.b]).map(s => measure(E.slotText(s), 17, 600) + chipW(s) + 60)));
+    const width = Math.min(330, Math.max(plain ? 280 : 252, ...games.flatMap(g => [g.a, g.b]).map(s => measure(E.slotText(s), 17, 600) + chipW(s) + 60)));
     const count = side => Math.max(0, ...games.filter(g => g.side === side).map(g => g.col + 1));
     const finalsAt = Math.max(count('W'), count('L'));
     const at = new Map();
@@ -237,12 +244,12 @@ function bracketSheet(p, measure, cup) {
       }
     }
     for (const g of games) {
-      const { x, y } = at.get(g.id), [strong, tint] = look(g), isFinal = g === final, boxes = g.sets;
+      const { x, y } = at.get(g.id), [strong, tint] = look(g), isFinal = g === final, boxes = plain ? 0 : g.sets;
       k.rect(x, y, width, H, '#fff');
       k.rect(x, y, width, strip, isFinal ? prize : tint);
       const c = isFinal ? INK : strong;
       k.text(`Game ${g.no}`, x + 10, y + 17, 15, { w: 800, fill: c });
-      k.text(`About ${E.clock(g.start)}`, x + width / 2 + 2, y + 17, 15, { w: 600, fill: c, at: 'middle' });
+      k.text(plain ? `${E.clock(g.start)}, court ${g.court}` : `About ${E.clock(g.start)}`, x + width / 2 + 2, y + 17, 15, { w: 600, fill: c, at: 'middle' });
       k.text(g.to, x + width - 10, y + 17, 15, { w: 600, fill: c, at: 'end' });
       [g.a, g.b].forEach((s, i) => {
         const ry = y + strip + i * row, cw = chipW(s);
@@ -259,6 +266,10 @@ function bracketSheet(p, measure, cup) {
       if (next) { const { x, y } = at.get(g.id); k.line(`M${x + width} ${y + H / 2}h16`, CORAL, 2); k.text(`Winner goes to game ${next.no}`, x + width + 24, y + H / 2 + 5, 16, { w: 700, fill: CORAL }); }
     }
     const f = at.get(final.id), cx = f.x + width + gapX, cy = f.y + H / 2;
+    if (plain) {
+      if (final.sets === 3) k.text('Sets to 21, 21, then 15 if needed', f.x, f.y + H + 20, 15, { fill: SOFT });
+      return { w: Math.max(f.x + width, double ? x0 + finalsAt * (width + gapX) + 150 : 0), h: Math.max(bottom - 20, final.sets === 3 ? f.y + H + 24 : 0) };
+    }
     k.line(`M${f.x + width} ${cy}H${cx}`, INK, 2.5);
     k.rect(cx, cy - 34, 210, 68, prize);
     k.text(cup ? `${cup[0].toUpperCase()}${cup.slice(1)} champion` : 'Champion', cx + 14, cy - 11, 18, { w: 800 });
@@ -266,6 +277,245 @@ function bracketSheet(p, measure, cup) {
     if (final.sets === 3) k.text('Sets to 21, 21, then 15 if needed', f.x, f.y + H + 20, 15, { fill: SOFT });
     const right = Math.max(cx + 210, double ? x0 + finalsAt * (width + gapX) + 150 : 0);
     return { w: right, h: Math.max(bottom - 20, final.sets === 3 ? f.y + H + 24 : 0) };
+  }
+}
+
+/* ---------- shared pieces for the player and organizer sheets ---------- */
+
+/** Splits text into lines no wider than `max`. */
+function wrap(measure, s, size, wt, max) {
+  const out = []; let line = '';
+  for (const word of String(s).split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && measure(next, size, wt) > max) { out.push(line); line = word; } else line = next;
+  }
+  if (line) out.push(line);
+  return out.length ? out : [''];
+}
+/** Writes wrapped text with its first baseline at y. Returns the y below the last line. */
+function para(k, measure, s, x, y, size, max, o = {}) {
+  const lh = o.lh || Math.round(size * 1.38), lines = wrap(measure, s, size, o.w || 500, max);
+  lines.forEach((l, i) => k.text(l, x, y + i * lh, size, o));
+  return y + lines.length * lh;
+}
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const list = xs => xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
+const hm = t => E.clock(t).replace(/ [AP]M$/, '');
+const finalTo = c => c.final === 'best3' ? 'best of 3 (21, 21, 15)' : `one set to ${c.final}`;
+const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'];
+
+/** A sheet that is printed as several pages and shown or saved as one long image. */
+function paged(p, name, measure, parts) {
+  const pages = parts.map(f => sheet(p, name, measure, f));
+  const all = sheet(p, name, measure, (k, x0, y0) => {
+    let y = y0, w = 0;
+    parts.forEach((f, i) => { const r = f(k, x0, y + (i ? 40 : 0)); y = r.h; w = Math.max(w, r.w); });
+    return { w, h: y };
+  });
+  return parts.length > 1 ? { ...all, pages } : all;
+}
+
+/** The finish-by table: one block per number of courts. Returns the y below it. */
+function guideTables(k, measure, g, x0, y, W) {
+  const c1 = 170, pad = 12, size = 17;
+  for (const s of g.sections) {
+    k.rect(x0, y, W, 36, WATER);
+    k.text(`With ${s.courts} court${s.courts > 1 ? 's' : ''}`, x0 + pad, y + 24, 16, { w: 700, fill: '#fff' });
+    k.text('How to play the brackets', x0 + c1 + pad, y + 24, 16, { w: 600, fill: '#fff' });
+    y += 36;
+    s.rows.forEach((r, i) => {
+      const lines = wrap(measure, r.text, size, 500, W - c1 - pad * 2), h = Math.max(42, lines.length * 23 + 19);
+      if (i === 0) k.rect(x0, y, W, h, '#e7f2f3');
+      k.text(r.by === null ? 'Later' : `Start by ${hm(r.by)}`, x0 + pad, y + 27, size, { w: 800 });
+      lines.forEach((l, j) => k.text(l, x0 + c1 + pad, y + 27 + j * 23, size));
+      y += h;
+      k.line(`M${x0} ${y}H${x0 + W}`, RULE, 1);
+      k.line(`M${x0 + c1} ${y - h}V${y}`, RULE, 1);
+    });
+    y += 22;
+  }
+  return y;
+}
+
+/* ---------- player plan ---------- */
+
+function planSheet(p, measure) {
+  const c = p.config, W = 900, pool = p.games.filter(g => g.stage === 'pool'), br = p.games.filter(g => g.stage === 'playoff');
+  const cups = p.brackets, two = cups.length > 1, guide = c.planLost && (c.courts > 1 || c.changes.length) ? E.shortGuide(p) : null;
+  const lost = c.planLost && c.courts > 1;
+  const H2 = (k, s, x, y) => { k.text(s, x, y, 24, { w: 800 }); return y + 18; };
+
+  const top = (k, x0, y0) => {
+    let y = y0 + 4;
+    const steps = [], n = c.teams.length, mates = c.players - 1;
+    if (c.arrive) steps.push([c.arrive, 'Arrive', c.arriveNote]);
+    if (c.hat) steps.push([c.drawAt, 'The draw', `Pick a number from 1 to ${n}.${mates > 0 ? ` Your partner${mates > 1 ? 's are the' : ' is the'} ${mates > 1 ? `${WORDS[mates] || mates} other people` : 'other person'} with the same number.` : ''}`]);
+    if (pool.length) {
+      const span = q => { const ns = q.teams.map(t => t.seed); return `${q.teams.length > 2 && ns.at(-1) - ns[0] === ns.length - 1 ? `Teams ${ns[0]}–${ns.at(-1)}` : list(q.teams.map(t => t.name))} ${q.teams.length > 1 ? 'are' : 'is'} Pool ${q.name}`; };
+      const home = c.poolCourts && c.courts > 1 && c.pools <= c.courts ? p.pools.map((q, i) => ` on court ${Array.from({ length: c.courts }, (_, m) => m).filter(m => m % c.pools === i).map(m => m + 1).join(' and ')}`) : p.pools.map(() => '');
+      const who = c.hat ? `${p.pools.map((q, i) => span(q) + home[i]).join(', ')}.` : home[0] ? `${p.pools.map((q, i) => `Pool ${q.name} plays${home[i]}`).join(', ')}.` : '';
+      steps.push([c.start, 'Pool play', `${who} ${c.poolGames ? `Every team plays ${c.poolGames} games` : 'Every team plays everyone in its pool once'}, one set to ${c.poolPoints}.`.trim()]);
+    }
+    if (br.length) {
+      const all = cups.reduce((s, b) => s + b.entrants.length, 0) === n, out = c.playoff === 'single' ? 'Lose and you’re out.' : 'Until the semifinals you can lose once and keep playing.';
+      const top = c.advance === 1 ? 'The winner of each pool goes' : `The top ${c.advance} in each pool go`;
+      const who = !pool.length ? '' : !c.advance ? 'Every team goes to the playoffs.' : two ? `${top} to gold, ${c.silver === E.REST ? 'everyone else goes' : c.silver === 1 ? 'the next team goes' : `the next ${c.silver} go`} to silver${all ? `, so every team plays at least ${p.guaranteed} games` : ''}.` : `${top} to the playoffs.`;
+      steps.push([E.clock(br[0].start), pool.length ? 'Brackets' : 'Bracket', `${who} ${out} Games to ${c.playoffPoints}.`.trim()]);
+      const fin = br.filter(g => g.label === 'Final'), main = fin.find(E.isFinale) || fin[0];
+      if (main) steps.push([E.clock(Math.min(...fin.map(g => g.start))), fin.length > 1 ? 'Finals' : 'Final', `${two ? `Gold final is ${finalTo(c)}, silver final is to ${c.playoffPoints}.` : `The final is ${finalTo(c)}.`} Done about ${E.clock(p.finish)}.`]);
+    } else steps.push([E.clock(p.finish), 'Done', 'That’s the last pool game.']);
+    const T = 128;
+    k.line(`M${x0} ${y}H${x0 + W}`, RULE, 1);
+    for (const [at, head, text] of steps) {
+      const when = at ? /M$/.test(at) ? at : E.clock(E.toMin(at)) : '';
+      k.text(when, x0 + 8, y + 30, 19, { w: 800, fill: WATER });
+      k.text(head, x0 + T, y + 30, 19, { w: 800 });
+      const end = text ? para(k, measure, text, x0 + T, y + 55, 17, W - T - 8) : y + 38;
+      y = end + 4;
+      k.line(`M${x0} ${y}H${x0 + W}`, RULE, 1);
+    }
+    y += 28;
+    const notes = [];
+    if (pool.length) notes.push('Pool places go by wins, then point difference, then head-to-head.');
+    notes.push(`Times are estimates, so be ready when the game before yours${c.courts > 1 ? ' on your court' : ''} ends.`);
+    y = para(k, measure, notes.join(' '), x0, y, 16, W, { fill: SOFT });
+
+    if (pool.length) {
+      y = H2(k, 'Your pool games', x0, y + 34);
+      const teams = p.pools.flatMap(q => q.teams.map(t => ({ t, q }))), half = Math.ceil(teams.length / 2), colW = (W - 30) / 2;
+      teams.forEach(({ t, q }, i) => {
+        const x = x0 + (i >= half ? colW + 30 : 0), ry = y + (i % half) * 50, gs = E.teamGames(p, t.name).filter(g => g.stage === 'pool');
+        k.text(t.name, x + 4, ry + 31, 18, { w: 700, fill: POOL[q.name][0], max: colW * 0.45 });
+        k.text(gs.map(g => hm(g.start)).join(', '), x + colW - 4, ry + 24, 17, { at: 'end' });
+        k.text(`Games ${gs.map(g => g.no).join(', ')}`, x + colW - 4, ry + 42, 13, { fill: SOFT, at: 'end' });
+        k.line(`M${x} ${ry + 50}H${x + colW}`, RULE, 1);
+      });
+      y += half * 50;
+
+      y = H2(k, 'Pool play', x0, y + 44);
+      const courts = Math.max(...pool.map(g => g.court)), TW = 76, cw = Math.max(260, (W - TW) / courts), rowH = 56;
+      k.rect(x0, y, TW + cw * courts, 36, WATER);
+      k.text('Time', x0 + 12, y + 24, 16, { w: 600, fill: '#fff' });
+      for (let i = 0; i < courts; i++) k.text(`Court ${i + 1}`, x0 + TW + i * cw + 12, y + 24, 16, { w: 600, fill: '#fff' });
+      y += 36;
+      const rows = [...new Set(pool.map(g => g.start))].sort((a, b) => a - b);
+      for (const t of rows) {
+        k.text(hm(t), x0 + 12, y + 27, 18, { w: 800 });
+        for (const g of pool.filter(g => g.start === t)) {
+          const x = x0 + TW + (g.court - 1) * cw, [strong, tint] = POOL[g.pool];
+          k.rect(x, y, cw, rowH, tint);
+          k.text(`Game ${g.no}`, x + 12, y + 20, 13, { w: 700, fill: strong });
+          k.text(`${g.a.name} vs ${g.b.name}`, x + 12, y + 42, 17, { max: cw - 24 });
+        }
+        y += rowH;
+        k.line(`M${x0} ${y}H${x0 + TW + cw * courts}`, '#ffffff', 2);
+      }
+      return { w: Math.max(x0 + W, x0 + TW + cw * courts), h: y };
+    }
+    return { w: x0 + W, h: y };
+  };
+
+  const bottom = (k, x0, y0) => {
+    let y = y0 + 10, w = x0 + W;
+    y = H2(k, pool.length ? 'Brackets' : 'Bracket', x0, y + 14);
+    const skip = [];
+    if (pool.length) for (const b of cups) {
+      const gs = br.filter(g => g.cup === b.cup), first = new Set(gs.filter(g => g.col === 0 && g.side === 'W').flatMap(g => [g.a, g.b]).filter(s => s.kind === 'place').map(s => s.rank));
+      const late = [...new Set(gs.flatMap(g => [g.a, g.b]).filter(s => s.kind === 'place' && !first.has(s.rank)).map(s => s.rank))].sort((a, b) => a - b);
+      if (late.length && gs.some(g => g.col === 0 && g.side === 'W' && g.label !== 'Final')) {
+        const g = gs.find(g => [g.a, g.b].some(s => s.kind === 'place' && s.rank === late[0]));
+        skip.push(`${list(late.map(E.ordinal))} place in each pool ${late.length > 1 ? 'go' : 'goes'} straight to the ${b.cup ? `${b.cup} ` : ''}${g.label.toLowerCase()}${/final$/.test(g.label) ? 's' : ''}.`);
+      }
+    }
+    y = para(k, measure, `${c.playoff === 'single' ? 'Lose and you’re out.' : 'Until the semifinals you can lose once and keep playing.'} Games to ${c.playoffPoints}, and the ${two ? 'gold ' : ''}final is ${finalTo(c)}. ${skip.join(' ')}`.trim(), x0, y + 14, 16, W, { fill: SOFT });
+    for (const b of cups) {
+      const ranks = b.entrants.map(e => e.rank).filter(Boolean), [strong, tint] = b.cup ? CUP[b.cup] : [WATER, '#dcf0f2'];
+      const who = pool.length && ranks.length ? Math.min(...ranks) === Math.max(...ranks) ? `${E.ordinal(ranks[0])} in each pool` : Math.min(...ranks) === 1 ? `top ${Math.max(...ranks)} in each pool` : `${E.ordinal(Math.min(...ranks))} to ${E.ordinal(Math.max(...ranks))} in each pool` : '';
+      y += 18;
+      const art = pen(measure), r = drawBracket(art, measure, p, b.cup, x0, y + 40, true);
+      if (cups.length > 1 || pool.length) {
+        k.rect(x0, y, Math.max(W, r.w - x0), 32, tint);
+        k.text(`${bracketName(p, b.cup)}${who ? `: ${who}` : ''}`, x0 + 10, y + 23, 19, { w: 800, fill: strong });
+      }
+      k.out.push(...art.out);
+      y = r.h + 14; w = Math.max(w, r.w);
+    }
+    if (lost) {
+      y = H2(k, 'If we lose a court', x0, y + 40);
+      const bullets = ['Keep playing in game-number order. When a court opens up, the next game on the list goes on it. Game numbers never change.', 'Everything after that runs later than the times shown.'];
+      if (guide) bullets.push(`To finish by ${E.clock(guide.end)}, bracket games may get shorter${cups.some(b => b.cup === 'silver') ? ', and the silver bracket may be cut down or cancelled' : ''}. ${guide.breakMinutes ? `Brackets start ${guide.breakMinutes} minutes after pool play ends. ` : ''}We check that time and the courts, and use the first line that fits:`);
+      y += 8;
+      for (const b of bullets) { k.text('•', x0 + 4, y + 20, 17); y = para(k, measure, b, x0 + 22, y + 20, 17, W - 22) - 14; y += 6; }
+      if (guide) { y = guideTables(k, measure, guide, x0, y + 14, W); y = para(k, measure, guide.during, x0, y + 4, 16, W, { fill: SOFT }); }
+    }
+    return { w, h: y };
+  };
+  return paged(p, 'Player plan', measure, br.length || lost ? [top, bottom] : [top]);
+}
+
+/* ---------- organizer: finish-by guide ---------- */
+
+function guideSheet(p, measure, g) {
+  return sheet(p, `Finish by ${E.clock(g.end)}`, measure, (k, x0, y0) => {
+    const W = 860, pools = p.pools.length > 0;
+    let y = para(k, measure, `${pools ? `Pool play stays as planned. When it ends, add the ${g.breakMinutes}-minute break: that’s when the brackets start.` : 'Look at when the brackets start.'} Check that time and how many courts you have, then use the first line that fits.`, x0, y0 + 14, 18, W);
+    y = guideTables(k, measure, g, x0, y + 8, W);
+    y = para(k, measure, g.during, x0, y + 6, 18, W);
+    y = para(k, measure, 'Game numbers don’t change. Just skip the games you’re not playing. The times on the other sheets assume the brackets as planned.', x0, y + 10, 18, W, { fill: SOFT });
+    return { w: x0 + W, h: y };
+  });
+}
+
+/* ---------- hat draw: slips and team list ---------- */
+
+function slipsSheet(p, measure) {
+  const c = p.config, sw = 200, sh = 104, per = 4 * 9;
+  const slips = Array.from({ length: c.players }, () => c.teams).flat();
+  const draw = some => {
+    const rows = Math.ceil(some.length / 4), W = 4 * sw + PAD * 2, H = rows * sh + PAD * 2, k = pen(measure);
+    k.rect(0, 0, W, H, '#ffffff');
+    some.forEach((t, i) => {
+      const x = PAD + (i % 4) * sw, y = PAD + Math.floor(i / 4) * sh, gs = E.teamGames(p, t), q = p.pools.find(q => q.teams.some(x => x.name === t));
+      k.rect(x, y, sw, sh, 'none', { stroke: '#8fabb0', sw: 1 });
+      k.text(t, x + sw / 2, y + 34, 28, { w: 800, at: 'middle', max: sw - 16 });
+      if (q) k.text(`Pool ${q.name}`, x + sw / 2, y + 54, 15, { w: 700, fill: POOL[q.name][0], at: 'middle' });
+      const pg = gs.filter(g => g.stage === 'pool');
+      if (pg.length) k.text(`Game${pg.length > 1 ? 's' : ''} ${list(pg.map(g => g.no))}`, x + sw / 2, y + 74, 14, { at: 'middle', max: sw - 12 });
+      if (gs[0]) k.text(`First up about ${E.clock(gs[0].start)}`, x + sw / 2, y + 93, 14, { at: 'middle', fill: SOFT });
+    });
+    for (let i = 0; i <= 4; i++) k.line(`M${PAD + i * sw} ${PAD}V${PAD + rows * sh}`, '#8fabb0', 1, '5 4');
+    for (let r = 0; r <= rows; r++) k.line(`M${PAD} ${PAD + r * sh}H${PAD + 4 * sw}`, '#8fabb0', 1, '5 4');
+    return { w: W, h: H, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${FONT}" role="img" aria-label="Draw slips">${k.out.join('')}</svg>` };
+  };
+  const all = draw(slips), pages = [];
+  for (let i = 0; i < slips.length; i += per) pages.push(draw(slips.slice(i, i + per)));
+  return { ...all, name: 'Draw slips', ...(pages.length > 1 ? { pages } : {}) };
+}
+
+function rosterSheet(p, measure) {
+  const c = p.config;
+  return sheet(p, 'Team list', measure, (k, x0, y0) => {
+    const pools = p.pools.length > 0, cols = [['Team', 120], ...Array.from({ length: c.players }, () => ['Player', Math.max(110, Math.min(220, 620 / c.players))])];
+    if (pools) cols.push(['Pool', 64], ['Pool games', 150]);
+    const W = cols.reduce((s, x) => s + x[1], 0), rowH = 52;
+    let y = y0 + 6, x = x0;
+    k.rect(x0, y, W, 36, WATER);
+    for (const [label, w] of cols) { k.text(label, x + 10, y + 24, 16, { w: 600, fill: '#fff' }); x += w; }
+    y += 36;
+    for (const t of c.teams) {
+      const q = p.pools.find(q => q.teams.some(x => x.name === t)), [strong, tint] = q ? POOL[q.name] : [WATER, '#dcf0f2'];
+      k.rect(x0, y, cols[0][1], rowH, tint);
+      k.text(t, x0 + 10, y + 32, 19, { w: 800, fill: strong, max: cols[0][1] - 16 });
+      if (pools) {
+        const gx = x0 + W - 214;
+        k.text(q.name, gx + 12, y + 32, 17);
+        k.text(E.teamGames(p, t).filter(g => g.stage === 'pool').map(g => g.no).join(', '), gx + 76, y + 32, 17);
+      }
+      y += rowH;
+      k.line(`M${x0} ${y}H${x0 + W}`, RULE, 1);
+      let lx = x0; for (const [, w] of cols.slice(0, -1)) { lx += w; k.line(`M${lx} ${y - rowH}V${y}`, RULE, 1); }
+    }
+    return { w: x0 + W, h: y };
   });
 }
 
@@ -274,6 +524,10 @@ function sheets(p, measure) {
   if (p.pools.length) out.push({ key: 'pools', ...poolsSheet(p, measure) });
   for (const b of p.brackets) out.push({ key: b.cup || 'bracket', ...bracketSheet(p, measure, b.cup) });
   out.push({ key: 'schedule', ...scheduleSheet(p, measure) });
+  out.splice(1, 0, { key: 'plan', ...planSheet(p, measure) });
+  const g = E.shortGuide(p);
+  if (g) out.push({ key: 'guide', ...guideSheet(p, measure, g) });
+  if (p.config.hat) out.push({ key: 'slips', ...slipsSheet(p, measure) }, { key: 'roster', ...rosterSheet(p, measure) });
   return out;
 }
 

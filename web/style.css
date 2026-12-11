@@ -41,6 +41,8 @@ textarea{resize:vertical;line-height:1.5;white-space:pre;overflow-x:auto}
 .seg input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
 .seg span{display:flex;align-items:center;min-height:44px;padding:0 12px;font-weight:600}
 .seg label+label{border-top:1.5px solid var(--edge)}
+.seg.across{grid-template-columns:1fr 1fr;margin-bottom:12px}.seg.across label+label{border-top:0;border-left:1.5px solid var(--edge)}
+#drawn .two{margin-bottom:10px}#named+.row,#drawn+.row{margin-top:10px}
 .seg input:checked+span{background:var(--act);color:var(--on)}
 .seg input:focus-visible+span{outline:3px solid var(--sun);outline-offset:-4px}
 .row{display:flex;flex-wrap:wrap;gap:8px}
@@ -75,12 +77,14 @@ button:disabled{opacity:.45;cursor:default}
 .bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:22px;border-bottom:2px solid var(--act)}
 .bar .row{padding-bottom:10px}
 .tabs{display:flex;gap:4px;align-self:end}
-.tabs{overflow-x:auto;max-width:100%}
+.tabs{overflow-x:auto;max-width:100%;flex-wrap:wrap}
+@media(max-width:860px){.tabs{flex-wrap:nowrap}}
 .tabs button{flex:none;border:0;border-radius:4px 4px 0 0;background:none;font-size:19px}
 .tabs button[aria-selected=true]{background:var(--act);color:var(--on)}
 #say{margin:8px 0 0;min-height:1.45em;font-size:16px;color:var(--soft)}
 .sheet{overflow-x:auto;background:#fff;border:1.5px solid var(--edge);margin-top:4px}
 .sheet svg{display:block;max-width:100%;height:auto;min-width:min(100%,var(--min))}
+.sheet .pages{display:none}
 
 @media(max-width:860px){
   main{display:flex;flex-direction:column;align-items:stretch;padding:14px 16px 0}
@@ -101,5 +105,12 @@ button:disabled{opacity:.45;cursor:default}
   .sheet,.sheet[hidden]{display:flex!important;border:0;margin:0;overflow:visible;break-after:page;break-inside:avoid;height:185mm}
   .sheet.tall{page:tall;height:250mm}
   .sheet:last-child{break-after:auto}
+  body[data-only] .sheet:not(.only){display:none!important}
+  .sheet.paged{display:block!important;height:auto}
+  .sheet.paged>.screen{display:none}
+  .sheet.paged .pages{display:block}
+  .sheet .page{height:250mm;break-after:page;break-inside:avoid;page:tall;display:flex}
+  .sheet .page:last-child{break-after:auto}
+  .sheet.paged:not(:last-child) .page:last-child{break-after:page}
   .sheet svg{min-width:0;width:100%;height:100%}
 }
