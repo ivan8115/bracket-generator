@@ -1,8 +1,34 @@
-# Bracket Generator
+# Tournament Planner
 
-Generate a tournament bracket PNG from a JSON config file.
+Plans a court tournament: pools, playoffs, and who plays where and when.
 
-## Run With Docker (Recommended)
+## Web planner
+
+Use it at https://ivan8115.github.io/bracket-generator/, or open `web/index.html` in a browser. There is nothing to install and it works offline.
+
+- **Formats:** pools then playoffs, bracket only, or pools only, for up to 32 teams in one day.
+- **Pool play:** choose how many games each team plays (3 by default) or have everyone play everyone.
+- **Gold and silver brackets:** the top finishers in each pool go to gold and the rest to silver. Single elimination, or double elimination until the semifinals (5 or more teams).
+- **Points:** pool and bracket games to 11, 15 or 21. The gold final is best of 3 (21, 21, 15) or one set to 25, 21, 15 or 11. Match minutes are separate and are yours to edit.
+- **Losing a court:** there is one numbered order of play, and the next game goes on the next open court. The numbers depend on the teams, format, courts at the start and minimum rest, so changing match lengths, the start time or the courts during the day never renumbers a game. A table shows when you would finish for each hour you might lose a court.
+- **Output:** order of play, pool score sheets, gold and silver brackets and a court schedule, as PNG images, a printout, or text for a group chat.
+
+"Save setup" writes a JSON file. "Open setup" reads that file or the older `tournament_config.json`.
+
+It is a planner only: it does not take scores yet, so bracket games show "1st in Pool A" and "Winner of game 19". Pool rankings (wins, then point difference, then head-to-head) are worked out by hand on the pool sheet.
+
+| File | What it does |
+| --- | --- |
+| `web/engine.js` | Pools, brackets and scheduling. No browser code. |
+| `web/render.js` | Draws the sheets as SVG. |
+| `web/app.js` | The form, files and image export. |
+| `test/engine.test.js` | Tests. Run `node --test`. |
+
+## Original Python generator
+
+Makes one bracket PNG from a JSON config file. The web planner replaces it; it stays until you are ready to drop it.
+
+### Run With Docker (Recommended)
 
 Build image:
 
@@ -16,7 +42,7 @@ Run generator (uses local `tournament_config.json`, writes PNG to current folder
 docker run --rm -v "$PWD:/app" -w /app bracket-generator
 ```
 
-## Quick Start
+### Quick Start
 
 1. Edit [`tournament_config.json`](./tournament_config.json).
 2. Run:
@@ -31,7 +57,7 @@ This creates:
 
 - `tournament_bracket.png`
 
-## Config File Format
+### Config File Format
 
 Example:
 
@@ -56,7 +82,7 @@ Example:
 }
 ```
 
-## Config Fields
+### Config Fields
 
 - `seeded_teams`: list of seeded team names (7 to 16 teams)
 - `num_days`: number of tournament days (`1` or `2`)
@@ -65,7 +91,7 @@ Example:
 - `num_courts`: integer > 0
 - `match_duration_minutes`: integer > 0
 
-## Validation Rules
+### Validation Rules
 
 - Team count must be between 7 and 16.
 - `num_days` must be 1 or 2.
@@ -74,7 +100,7 @@ Example:
   - If `num_days = 2`, keys `"1"` and `"2"` are required.
 - Times must use format like `"09:00 AM"`.
 
-## Running Sanity Outputs (7 to 16 Teams)
+### Running Sanity Outputs (7 to 16 Teams)
 
 Generate and validate PNG brackets for all supported team sizes:
 

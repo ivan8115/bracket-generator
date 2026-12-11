@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tournament planner</title>
+<meta name="claude:search" content="A planner for court tournaments such as volleyball. Enter teams, courts, match lengths and hours; it builds pools, gold and silver brackets, and one order of play that works on any number of courts, and says when the day ends if a court is lost. Printable sheets download as images. Also known as a bracket maker, pool play scheduler or tournament generator.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="in">
+    <label class="vh" for="title">Event name</label>
+    <input id="title" maxlength="120" placeholder="Name your tournament" autocomplete="off">
+    <label class="vh" for="subtitle">Date and place</label>
+    <input id="subtitle" maxlength="120" placeholder="Date and place" autocomplete="off">
+  </div>
+  <div class="net" aria-hidden="true"></div>
+</header>
+
+<main>
+  <form id="form">
+    <fieldset>
+      <legend>Teams <output id="count"></output></legend>
+      <label for="teams">One per line, strongest first</label>
+      <textarea id="teams" rows="9" spellcheck="false"></textarea>
+      <div class="row">
+        <button type="button" id="shuffle">Shuffle order</button>
+        <button type="button" id="undo" disabled>Undo</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Format</legend>
+      <div class="seg" role="radiogroup" aria-label="Format">
+        <label><input type="radio" name="format" value="pools+playoffs"><span>Pools, then playoffs</span></label>
+        <label><input type="radio" name="format" value="bracket"><span>Bracket only</span></label>
+        <label><input type="radio" name="format" value="pools"><span>Pools only</span></label>
+      </div>
+      <div data-show="pools">
+        <div class="two">
+          <label>Pools <select id="pools" data-int></select></label>
+          <label>Games per team <select id="poolGames" data-int></select></label>
+        </div>
+        <label>Fill pools by <select id="poolFill"><option value="snake">Spreading strong teams evenly</option><option value="list">List order (first teams go in Pool A)</option></select></label>
+        <label class="check"><input type="checkbox" id="poolCourts"> Keep each pool on its own court</label>
+        <div class="two" data-show="both">
+          <label><span id="goldName">Gold bracket</span> <select id="advance" data-int></select></label>
+          <label>Silver bracket <select id="silver" data-int></select></label>
+        </div>
+      </div>
+      <div data-show="playoffs">
+        <label>Brackets are <select id="playoff"><option value="single">Single elimination</option><option value="double">Double elimination until the semifinals</option></select></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Points and match length</legend>
+      <div class="two" data-show="pools">
+        <label>Pool games <select id="poolPoints" data-int data-minutes="poolMinutes"><option value="11">To 11</option><option value="15">To 15</option><option value="21">To 21</option></select></label>
+        <label>Minutes each <input id="poolMinutes" data-int type="number" min="5" max="240" step="5" inputmode="numeric"></label>
+      </div>
+      <div class="two" data-show="playoffs">
+        <label>Bracket games <select id="playoffPoints" data-int data-minutes="playoffMinutes"><option value="21">To 21</option><option value="15">To 15</option><option value="11">To 11</option></select></label>
+        <label>Minutes each <input id="playoffMinutes" data-int type="number" min="5" max="240" step="5" inputmode="numeric"></label>
+        <label><span id="finalName">Gold final</span> <select id="final" data-minutes="finalMinutes"><option value="best3">Best of 3 (21, 21, 15)</option><option value="25">One set to 25</option><option value="21">One set to 21</option><option value="15">One set to 15</option><option value="11">One set to 11</option></select></label>
+        <label>Minutes <input id="finalMinutes" data-int type="number" min="5" max="240" step="5" inputmode="numeric"></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Courts and time</legend>
+      <div class="two">
+        <label>Start <input id="start" type="time"></label>
+        <label>Done by (optional) <input id="end" type="time"></label>
+        <label>Courts at the start <input id="courts" data-int type="number" min="1" max="12" inputmode="numeric"></label>
+        <label>Minimum rest, minutes <input id="rest" data-int type="number" min="0" max="120" step="5" inputmode="numeric"></label>
+        <label data-show="both">Break before brackets, minutes <input id="breakMinutes" data-int type="number" min="0" max="240" step="5" inputmode="numeric"></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>If you lose a court</legend>
+      <p class="hint">Add the time it happens and every estimate updates. Game numbers stay the same, so printed sheets stay right.</p>
+      <div id="changes"></div>
+      <button type="button" id="addChange">Change courts during the day</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>File</legend>
+      <div class="row">
+        <button type="button" id="saveFile">Save setup</button>
+        <button type="button" id="openFile">Open setup</button>
+        <input type="file" id="file" accept=".json,application/json" hidden>
+      </div>
+    </fieldset>
+  </form>
+
+  <section id="out" aria-live="polite">
+    <div id="verdict"></div>
+    <div class="bar">
+      <div class="tabs" role="tablist" id="tabs"></div>
+      <div class="row">
+        <button type="button" id="png" class="main">Download image</button>
+        <button type="button" id="copy">Copy as text</button>
+        <button type="button" id="print">Print all</button>
+      </div>
+    </div>
+    <p id="say" role="status"></p>
+    <div id="sheets"></div>
+  </section>
+</main>
+
+<script src="fonts.js"></script>
+<script src="engine.js"></script>
+<script src="render.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
