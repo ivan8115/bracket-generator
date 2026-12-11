@@ -1,0 +1,9 @@
+{
+  "seeded_teams": ["Team 1", "Team 2", "Team 3", "Team 4", "Team 5", "Team 6", "Team 7"],
+  "num_days": 1,
+  "day_times": {
+    "1": ["10:20 AM", "05:00 PM"]
+  },
+  "num_courts": 2,
+  "match_duration_minutes": 45
+}

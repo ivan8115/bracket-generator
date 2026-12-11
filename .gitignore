@@ -18,3 +18,7 @@ Thumbs.db
 # Generated bracket outputs
 tournament_bracket*.png
 tournament_bracket*.svg
+
+# Local event files and notes (kept off the public repo)
+events/
+PROGRESS.md
